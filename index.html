@@ -534,7 +534,7 @@
   }
 
   // ---------- YouTube IFrame Player API ----------
-  let player=null, apiReady=false, pendingVideo=null, syncTimer=null, rulerBuilt=false;
+  let player=null, playerReady=false, apiReady=false, pendingVideo=null, syncTimer=null, rulerBuilt=false;
   (function(){ const tag=document.createElement('script'); tag.src="https://www.youtube.com/iframe_api"; document.head.appendChild(tag); })();
   window.onYouTubeIframeAPIReady=function(){
     apiReady=true;
@@ -548,7 +548,7 @@
       width:'100%',height:'100%',videoId:id,
       playerVars:{autoplay:1,rel:0,modestbranding:1,playsinline:1,start:start||0,
         controls:0,disablekb:1,iv_load_policy:3,fs:0,showinfo:0},
-      events:{ 'onReady':e=>e.target.playVideo(), 'onStateChange':onState }
+      events:{ 'onReady':e=>{ playerReady=true; e.target.playVideo(); if(pendingVideo){ const p=pendingVideo; pendingVideo=null; player.loadVideoById({videoId:p.id, startSeconds:p.start||0}); } }, 'onStateChange':onState }
     });
     // transparent cover over the iframe -> mouse never reaches YouTube, so its UI never shows.
     // clicking the cover toggles play/pause (like clicking a video).
@@ -569,7 +569,8 @@
     if(empty) empty.style.display='none';
 
     rulerBuilt=false; // rebuild ruler for the new clip's duration
-    if(player){ player.loadVideoById({videoId:id, startSeconds:start||0}); }
+    if(player && playerReady){ player.loadVideoById({videoId:id, startSeconds:start||0}); }
+    else if(player && !playerReady){ pendingVideo={id,start}; } // player still initializing -> queue
     else if(apiReady){ createPlayer(id,start); }
     else { pendingVideo={id,start}; }
 
@@ -668,14 +669,7 @@
   //  PLAYLIST — 여기에 보고 싶은 YouTube 링크를 미리 넣어두세요.
   //  리스트에서 클릭하면 뷰어에서 바로 재생됩니다. (제목/날짜는 자유)
   // ====================================================================
-  const PLAYLIST = [
-    {t:"이센스 (E SENS) : Tiny Desk Korea", s:"Tiny Desk Korea", d:"00:18:42:10", url:"https://www.youtube.com/watch?v=WVGSHMhWd-I"},
-    {t:"퇴사 하려는 자 vs 채용 하려는 자 | Candid 이주환 대표", s:"러닝커브", d:"00:24:05:18", url:"https://www.youtube.com/watch?v=Imy8rWFJ48Y"},
-    {t:"이제 유튜브 끝까지 안봐도 됩니다.", s:"고재현GO", d:"00:11:33:03", url:"https://www.youtube.com/watch?v=vS4N9fsWVuM&t=1s"},
-    {t:"통통배 58화 pt.1 - 올바른 소비란 무엇일까?", s:"하키포키 스튜디오", d:"00:42:12:05", url:"https://www.youtube.com/watch?v=qJnZopG8ybU"},
-    {t:"남아프리카 공화국 대 대한민국 | 2026 월드컵 | eFootball PES 2021 시뮬레이션", s:"Torcida Gamers", d:"00:15:48:22", url:"https://www.youtube.com/watch?v=DlhtPwVBt_A"}
-  ];
-
+  // 재생목록은 비어서 시작 — 링크를 추가하면 항목으로 쌓이고, 클릭하면 재생됩니다.
   const clipList = document.getElementById('clipList');
   const browserFoot = document.getElementById('browserFoot');
 
@@ -700,37 +694,63 @@
     node.classList.add('sel');
   }
 
-  // render the playlist; one click selects + plays
-  PLAYLIST.forEach((c,i)=>{
-    const id = extractVideoId(c.url);
-    const thumb = id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : '';
-    const node = clipNode({...c, thumb, sel:i===0});
+  function updateFoot(){
+    const n = clipList.querySelectorAll('.clip').length;
+    browserFoot.textContent = n ? `${n} clip${n>1?'s':''}` : '클립 없음 — 링크를 추가하세요';
+  }
+  updateFoot();
+
+  function applyTitle(node, title){
+    node.querySelector('.clip-title').textContent = title;
+    if(node.classList.contains('sel')){
+      document.getElementById('viewerTitle').textContent = title;
+      document.getElementById('tlClipName').textContent = title;
+    }
+  }
+
+  // create/return a playlist item for a URL (deduped by video id). one click = play.
+  function addClipNode(url){
+    const id = extractVideoId(url);
+    if(!id) return null;
+    const existing = [...clipList.querySelectorAll('.clip')].find(n=>n.dataset.vid===id);
+    if(existing) return existing;
+
+    const thumb = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+    const node = clipNode({t:"불러오는 중…", s:"YouTube", d:"00:00:00:00", thumb, sel:false});
+    node.dataset.vid = id; node.dataset.url = url;
     node.title = "클릭하면 재생";
     node.addEventListener('click', ()=>{
       selectClip(node);
-      document.getElementById('viewerTitle').textContent = c.t;
-      document.getElementById('tlClipName').textContent = c.t;
-      document.getElementById('trackLabel') && (document.getElementById('trackLabel').textContent = c.t);
-      loadVideo(c.url, false);
+      const title = node.querySelector('.clip-title').textContent;
+      document.getElementById('viewerTitle').textContent = title;
+      document.getElementById('tlClipName').textContent = title;
+      loadVideo(url, false);
     });
-    clipList.appendChild(node);
-  });
-  browserFoot.textContent = `${PLAYLIST.length} clips`;
-
-  function addBrowserClip(id, thumb, url){
-    const node = clipNode({
-      t:`Imported Clip ${clipCounter}`,
-      s:"오늘, "+new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}),
-      d:"00:00:00:00",
-      thumb, sel:true
-    });
-    clipList.querySelectorAll('.clip.sel').forEach(c=>c.classList.remove('sel'));
     clipList.insertBefore(node, clipList.firstChild);
-    node.addEventListener('dblclick', ()=>loadVideo(url));
-    node.addEventListener('click', ()=>{
-      clipList.querySelectorAll('.clip.sel').forEach(c=>c.classList.remove('sel'));
-      node.classList.add('sel');
-    });
+    updateFoot();
+
+    // fetch the real title (noembed allows CORS); fallback to the id on failure
+    fetch('https://noembed.com/embed?url='+encodeURIComponent('https://www.youtube.com/watch?v='+id))
+      .then(r=>r.json())
+      .then(d=>{
+        if(d && d.title){
+          applyTitle(node, d.title);
+          node.querySelector('.clip-sub').innerHTML = (d.author_name||'YouTube')+'<br>'+id;
+        } else { applyTitle(node, 'YouTube · '+id); }
+      })
+      .catch(()=>applyTitle(node, 'YouTube · '+id));
+    return node;
+  }
+
+  // called by loadVideo() when a link is imported -> add to the playlist + highlight it
+  function addBrowserClip(id, thumb, url){
+    const node = addClipNode(url);
+    if(node){
+      selectClip(node);
+      const title = node.querySelector('.clip-title').textContent;
+      document.getElementById('viewerTitle').textContent = title;
+      document.getElementById('tlClipName').textContent = title;
+    }
   }
 
   // ---------- timeline geometry ----------

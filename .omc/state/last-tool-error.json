@@ -1,0 +1,7 @@
+{
+  "tool_name": "mcp__puppeteer__puppeteer_evaluate",
+  "tool_input_preview": "{\"script\":\"\\nnew Promise((resolve)=>{\\n  const out={};\\n  out.startCount=document.querySelectorAll('#clipList .clip').length;\\n  out.startFoot=document.getElementById('browserFoot').textContent;\\n  //...",
+  "error": "Script execution failed: player.loadVideoById is not a function\nloadVideo (http://localhost:8777/index.html:572:24)",
+  "timestamp": "2026-06-25T09:43:04.658Z",
+  "retry_count": 1
+}
